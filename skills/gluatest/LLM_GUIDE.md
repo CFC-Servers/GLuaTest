@@ -38,10 +38,12 @@ This is the complete list of group fields:
 | `cases` | table | yes | Array of test case tables |
 | `groupName` | string | no | Display name (defaults to the file path) |
 | `beforeAll` | `function( state )` | no | Runs once before the group; receives the group state. Runs in a coroutine and may yield to wait |
-| `beforeEach` | `function( state )` | no | Runs before each case; receives that case's state. Cannot yield |
-| `afterEach` | `function( state )` | no | Runs after each case, even if it failed. Cannot yield |
+| `beforeEach` | `function( state )` | no | Runs before each case; receives that case's state. Yielding is not supported |
+| `afterEach` | `function( state )` | no | Runs after each case, even if it failed. Yielding is not supported |
 | `afterAll` | `function( state )` | no | Runs once after the group; receives the group state. Runs in a coroutine and may yield to wait |
-| `hookTimeout` | number | no | Seconds `beforeAll` or `afterAll` has to finish once it starts waiting (default 5). The limit counts from the first yield and is not reset by later resumes. A hook that runs out of time fails as a test named after it, and it is not stopped, so its remaining code still runs if something resumes it later |
+| `hookTimeout` | number | no | Seconds `beforeAll` or `afterAll` has to finish once it starts waiting (default 5) |
+
+To wait in `beforeAll` or `afterAll`, capture `coroutine.running()`, call `coroutine.yield()`, and have outside code resume it, as in [Coroutine cases](#coroutine-cases). The time limit counts from the first yield and is not reset by later resumes. A hook that runs out of time fails as a test named after it. It is not stopped, so its remaining code still runs if something resumes it later.
 
 ## Test case fields
 

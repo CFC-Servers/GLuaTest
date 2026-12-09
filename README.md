@@ -555,7 +555,7 @@ The Test Group (that is, the table you return from your Test File) can have the 
 | **`beforeEach`** | `function` | A function to run before each Test Case in your Test Group. Takes a `state` table   |     ❌    |
 | **`afterAll`**   | `function` | A function to run after all Test Cases in your Test Group                           |     ❌    |
 | **`afterEach`**  | `function` | A function to run after each Test Case in your Test Group. Takes a `state` table    |     ❌    |
-| **`hookTimeout`** | `number` | Seconds `beforeAll` or `afterAll` has to finish once it starts [waiting](#before--after-functions) (default 5) |     ❌    |
+| **`hookTimeout`** | `number` | Seconds `beforeAll` or `afterAll` has to finish once it starts [waiting](#waiting-in-beforeallafterall) (default 5) |     ❌    |
 
 
 <br>
@@ -1069,7 +1069,7 @@ return {
 
 _(`WaitForEmptyServer` is the helper from [The `coroutine` option](#the-coroutine-option))_
 
-Once a function starts waiting, it has `hookTimeout` seconds to finish (5 by default), even if it is resumed and waits again. If it runs out of time it fails with `Timeout` and shows up as a failing test named `beforeAll` or `afterAll`.
+Once a function starts waiting, it has `hookTimeout` seconds to finish (5 by default), even if it is resumed and waits again. If it runs out of time it fails with `Timeout` and shows up as a failing test named `beforeAll` or `afterAll`. When `beforeAll` fails this way, the group's Test Cases are skipped and `afterAll` still runs.
 
 A function that timed out isn't stopped. If something resumes it later, the rest of it still runs, so make sure whatever you were waiting on can't fire late.
 

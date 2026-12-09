@@ -112,18 +112,29 @@ function GLuaTest.TestGroupRunner( TestRunner, group )
             return cb()
         end
 
-        local hookTimeout = group.hookTimeout or DEFAULT_HOOK_TIMEOUT
+        local hookTimeout = tonumber( group.hookTimeout ) or DEFAULT_HOOK_TIMEOUT
 
-        local function onAfterAllFinished( afterAllFailure )
-            if afterAllFailure then
-                self:SetFailed( { name = "afterAll", func = group.afterAll }, afterAllFailure )
-            end
+        --- Runs beforeAll or afterAll, and reports its failure as a test named after it
+        --- @param name "beforeAll" | "afterAll"
+        --- @param onFinished fun( failure?: GLuaTest_FailCallbackInfo ): nil
+        local function runGroupHook( name, onFinished )
+            local hookFunc = group[name]
 
-            cb()
+            Helpers.RunWaitingHook( hookFunc, self.groupState, hookTimeout, function( failure )
+                if failure then
+                    -- the logger shows where this function is defined when the failure has no location of its own
+                    local locatableFunc = isfunction( hookFunc ) and hookFunc or noop
+                    self:SetFailed( { name = name, func = locatableFunc }, failure )
+                end
+
+                onFinished( failure )
+            end )
         end
 
-        local function finish()
-            Helpers.RunWaitingHook( group.afterAll, self.groupState, hookTimeout, onAfterAllFinished )
+        local function runAfterAll()
+            runGroupHook( "afterAll", function()
+                cb()
+            end )
         end
 
         local function runCases()
@@ -139,7 +150,7 @@ function GLuaTest.TestGroupRunner( TestRunner, group )
 
             local function runNext()
                 local nextRunner = table.remove( runners )
-                if not nextRunner then return finish() end
+                if not nextRunner then return runAfterAll() end
 
                 local continued = false
                 local function runNextOnce()
@@ -160,16 +171,11 @@ function GLuaTest.TestGroupRunner( TestRunner, group )
             runNext()
         end
 
-        local function onBeforeAllFinished( beforeAllFailure )
-            if beforeAllFailure then
-                self:SetFailed( { name = "beforeAll", func = group.beforeAll }, beforeAllFailure )
-                return finish()
-            end
+        runGroupHook( "beforeAll", function( beforeAllFailure )
+            if beforeAllFailure then return runAfterAll() end
 
             runCases()
-        end
-
-        Helpers.RunWaitingHook( group.beforeAll, self.groupState, hookTimeout, onBeforeAllFinished )
+        end )
     end
 
     return TGR

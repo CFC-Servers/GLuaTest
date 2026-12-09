@@ -337,17 +337,11 @@ function Helpers.RunHook( func, state )
     return errInfo
 end
 
---- @param func fun( state: table ): nil The hook that ran out of time
---- @return GLuaTest_FailCallbackInfo
-local function makeTimeoutFailure( func )
-    local failure = { reason = "Timeout" }
-    if not isfunction( func ) then return failure end
+--- @param failure? GLuaTest_FailCallbackInfo The failure of a hook that had already been reported as timed out
+local function logFailureAfterTimeout( failure )
+    if not failure then return end
 
-    local definedAt = debug.getinfo( func, "S" )
-    failure.sourceFile = definedAt.short_src
-    failure.lineNumber = definedAt.linedefined
-
-    return failure
+    ErrorNoHalt( "[GLuaTest] A hook failed after it had already timed out: " .. failure.reason .. "\n" )
 end
 
 --- Runs a lifecycle hook that is allowed to yield, and reports once it finishes or times out
@@ -375,8 +369,9 @@ function Helpers.RunWaitingHook( func, state, timeout, onFinished )
         finished = true
 
         if not yielded then return end
+        if reported then return logFailureAfterTimeout( failure ) end
 
-        -- the rest of the test run must not continue inside this coroutine
+        -- leave the hook's coroutine before the run continues
         timer.Simple( 0, function()
             report( failure )
         end )
@@ -390,7 +385,7 @@ function Helpers.RunWaitingHook( func, state, timeout, onFinished )
     timer.Simple( timeout, function()
         if finished then return end
 
-        report( makeTimeoutFailure( func ) )
+        report( { reason = "Timeout" } )
     end )
 end
 
