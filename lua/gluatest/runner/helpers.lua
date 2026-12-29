@@ -181,8 +181,9 @@ function Helpers.getLocals( level )
 end
 
 --- Navigates the stack to find the correct stack level and info to report error information
---- @return number The stack level
---- @return debuginfo The stack info
+--- Finds nothing if the whole stack belongs to GLuaTest and its extensions
+--- @return number? level The stack level
+--- @return debuginfo? info The stack info
 function Helpers.findStackInfo()
     -- Step up through the stacks to find the error we care about
 
@@ -210,10 +211,18 @@ function Helpers.findStackInfo()
             return stack, info
         end
     end
+end
 
-    -- This should never happen!!
-    ErrorNoHaltWithStack( "Could not find stack info! This should never happen - please report this!" )
-    return 2, debug.getinfo( 2, "lnS" )
+--- Splits the location that Lua puts at the start of an error from its message
+--- @param err string For example, "root/file/name.lua:420: attempt to index nil value 'blah'"
+--- @return string message
+--- @return string? sourceFile
+--- @return number? lineNumber
+function Helpers.splitErrorLocation( err )
+    local sourceFile, lineNumber, message = string.match( err, "^([^\n]-):(%d+): (.*)$" )
+    if not sourceFile then return err end
+
+    return message, sourceFile, tonumber( lineNumber )
 end
 
 --- @class GLuaTest_FailCallbackInfo
@@ -230,19 +239,19 @@ function Helpers.FailCallback( reason )
         error( "Received empty error reason in failCallback- ignoring " )
     end
 
-    -- root/file/name.lua:420: Expectation Failed: Failure reason
-    -- root/file/name.lua:420: attempt to index nil value 'blah'
-    local reasonSpl = string.Split( reason, ": " )
-
-    if reasonSpl[2] == "Expectation Failed" then
-        table.remove( reasonSpl, 2 )
-    else
-        table.insert( reasonSpl, 2, "Unhandled" )
-    end
-
-    local cleanReason = table.concat( reasonSpl, ": ", 2, #reasonSpl )
+    local message, sourceFile, lineNumber = Helpers.splitErrorLocation( reason )
+    local expectationMessage = string.match( message, "^Expectation Failed: (.*)$" )
+    local cleanReason = expectationMessage or ( "Unhandled: " .. message )
 
     local level, info = Helpers.findStackInfo()
+    if not level or not info then
+        return {
+            reason = cleanReason,
+            sourceFile = sourceFile,
+            lineNumber = lineNumber
+        }
+    end
+
     local locals = Helpers.getLocals( level )
 
     return {
