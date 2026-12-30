@@ -19,7 +19,7 @@ return function()
     return function( tbl, key )
         local original = tbl and tbl[key]
 
-        --- @class GLuaTest_Stub
+        --- @class GLuaTest_Stub : function
         --- @field stubbedFunc? function
         local stubTbl = {
             --- Identifies this object as a stub

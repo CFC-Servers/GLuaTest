@@ -7,7 +7,7 @@ local testPath = "lua/tests/example/test.lua"
 --- @param path string
 --- @param code string
 local function compileAs( path, code )
-    local func = CompileString( code, path )
+    local func = assert( CompileString( code, path ) )
     return setfenv( func, setmetatable( { Helpers = Helpers }, { __index = _G } ) )
 end
 
