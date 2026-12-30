@@ -2,24 +2,37 @@ name: GLuaTest (Self Tests)
 
 on:
   pull_request:
+    paths:
+      - "lua/**"
+      - "docker/**"
+      - ".github/workflows/**"
+      - ".github/actions/**"
   push:
     branches:
       - 'main'
+    paths:
+      - "lua/**"
+      - "docker/**"
+      - ".github/workflows/**"
+      - ".github/actions/**"
 
 jobs:
   run_tests:
     strategy:
       matrix:
-        branch:
-          - "x86-64"
-          - "dev"
-          - "prerelease"
-          - "public"
+        include:
+          - branch: "x86-64"
+          - branch: "dev"
+          - branch: "dev"
+            use-64bit: "true"
+          - branch: "prerelease"
+          - branch: "public"
       fail-fast: false
 
     uses: ./.github/workflows/run_tests.yml
     with:
       gluatest-ref: ${{ github.head_ref != null && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
       server-cfg: lua/tests/gluatest/server.cfg
-      dockerbuild: "true"
+      dockerbuild: ${{ 'true' }}
       branch: ${{ matrix.branch }}
+      use-64bit: ${{ matrix.use-64bit || 'false' }}

@@ -39,6 +39,26 @@ return {
 
     cases = {
         {
+            name = "Records an async expectation failure only once",
+            func = function()
+                local runner = makeTestGroupRunner( {} )
+                local case = makeCase( "async_first_failure", function()
+                    expect( true ).notTo.beTrue()
+                    fail( "second failure" )
+                end )
+                local completed = 0
+
+                GLuaTest.TestCaseRunner( runner, case ):RunAsync( function()
+                    completed = completed + 1
+                end )
+
+                expect( completed ).to.equal( 1 )
+                expect( #runner.results ).to.equal( 1 )
+                expect( runner.results[1].success ).to.beFalse()
+                expect( runner.results[1].errInfo.reason ).notTo.equal( "second failure" )
+            end
+        },
+        {
             name = "Fails the case when beforeEach errors",
             func = function()
                 local caseRan = false

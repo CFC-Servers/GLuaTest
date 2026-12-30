@@ -47,6 +47,10 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
     --- @class GLuaTest_TestCaseRunner
     local TCR = {}
 
+    --- The test case that this runner is Running
+    --- @type GLuaTest_RunnableTestCase
+    TCR.case = case
+
     --- Checks if the given test case can/should be run
     function TCR:CanRun()
         local shouldSkip = checkShouldSkip( case )
@@ -75,18 +79,19 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
         local beforeFunc = group.beforeEach
         local caseResult = Helpers.SafeRunWithEnv( defaultEnv, beforeFunc, case.func, case.state )
 
-        case.cleanup( case.state )
+        local cleanupFailure = Helpers.RunHook( case.cleanup, case.state )
+        local afterEachFailure = Helpers.RunHook( group.afterEach, case.state )
+        local hookFailure = cleanupFailure or afterEachFailure
 
-        local afterEach = group.afterEach
-        if afterEach then afterEach( case.state ) end
-
-        if caseResult.result == "empty" then
+        if caseResult.result == "failure" then
+            local errInfo = caseResult.errInfo
+            TestGroupRunner:SetFailed( case, errInfo )
+        elseif hookFailure then
+            TestGroupRunner:SetFailed( case, hookFailure )
+        elseif caseResult.result == "empty" then
             TestGroupRunner:SetEmpty( case )
         elseif caseResult.result == "success" then
             TestGroupRunner:SetSucceeded( case )
-        elseif caseResult.result == "failure" then
-            local errInfo = caseResult.errInfo
-            TestGroupRunner:SetFailed( case, errInfo )
         end
 
         cb()
@@ -96,30 +101,35 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
     --- @param cb fun(): nil The function to run once the test is complete
     function TCR:RunAsync( cb )
         local isDone = false
-        local resultRecorded = false
+        local failureRecorded = false
+
+        local function recordFailure( errInfo )
+            if failureRecorded then return end
+
+            failureRecorded = true
+            TestGroupRunner:SetFailed( case, errInfo )
+        end
 
         local asyncCleanup = function()
             ErrorNoHaltWithStack( "Running an empty Async Cleanup func" )
         end
 
-        local function recordFailure( errInfo )
-            if resultRecorded then return end
-
-            TestGroupRunner:SetFailed( case, errInfo )
-            resultRecorded = true
-        end
-
-        local function testComplete()
+        --- @param succeeded? boolean Whether the test finished without a failure being recorded
+        local function testComplete( succeeded )
             isDone = true
 
             timer.Remove( "GLuaTest_AsyncTimeout_" .. case.id )
             setfenv( case.func, defaultEnv )
 
-            local cleanup = case.cleanup
-            if cleanup then case.cleanup( case.state ) end
+            local cleanupFailure = Helpers.RunHook( case.cleanup, case.state )
+            local afterEachFailure = Helpers.RunHook( group.afterEach, case.state )
+            local hookFailure = cleanupFailure or afterEachFailure
 
-            local afterEach = group.afterEach
-            if afterEach then group.afterEach( case.state ) end
+            if succeeded and hookFailure then
+                TestGroupRunner:SetFailed( case, hookFailure )
+            elseif succeeded then
+                TestGroupRunner:SetSucceeded( case )
+            end
 
             asyncCleanup()
             cb()
@@ -130,12 +140,7 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
         local function done()
             if isDone then return end
 
-            if not resultRecorded then
-                TestGroupRunner:SetSucceeded( case )
-                resultRecorded = true
-            end
-
-            testComplete()
+            testComplete( not failureRecorded )
         end
 
         --- Call to manually fail the test
@@ -157,7 +162,6 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
         --- @param errInfo GLuaTest_FailCallbackInfo
         local function onFailedExpectation( errInfo )
             if isDone then return end
-
             recordFailure( errInfo )
         end
 
@@ -171,18 +175,23 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
         local beforeEach = group.beforeEach
         if beforeEach then
             setfenv( beforeEach, asyncEnv )
-            local beforeSuccess, beforeErrInfo = xpcall( beforeEach, Helpers.FailCallback, case.state )
+            local beforeEachFailure = Helpers.RunHook( beforeEach, case.state )
             setfenv( beforeEach, defaultEnv )
 
-            if not beforeSuccess then
-                recordFailure( beforeErrInfo )
+            if isDone then return end
+            if beforeEachFailure then
+                recordFailure( beforeEachFailure )
                 testComplete()
+
                 return
             end
         end
 
         local function setTimedOut()
-            recordFailure( { reason = "Timeout" } )
+            if isDone then return end
+            if not failureRecorded then
+                TestGroupRunner:SetTimedOut( case )
+            end
             testComplete()
         end
 
@@ -196,7 +205,7 @@ function GLuaTest.TestCaseRunner( TestGroupRunner, case )
         -- If the test failed while calling it
         -- (Async expectation failures handled in asyncEnv.expect)
         -- (Async unhandled failures handled with timeouts)
-        if not success then
+        if not success and not isDone then
             recordFailure( errInfo )
             testComplete()
 

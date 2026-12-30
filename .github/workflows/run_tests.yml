@@ -40,15 +40,27 @@ on:
         description: "Extra arguments to pass to the test server on startup"
         default: ""
 
+      project-name:
+        type: string
+        required: false
+        description: "The project name to include in GLuaTest's anonymous usage ping. When empty, public repositories are named after the repository and private repositories are not named"
+        default: ""
+
+      usage-ping:
+        type: boolean
+        required: false
+        description: "Set to false to turn off GLuaTest's anonymous usage ping"
+        default: true
+
       ssh-private-key:
         type: string
         required: false
-        description: "The Private SSH key to use when cloning the dependencies"
+        description: "Deprecated, pass ssh-private-key as a secret instead"
 
       github-token:
         type: string
         required: false
-        description: "A GitHub Personal Access Token"
+        description: "Deprecated, pass github-token as a secret instead"
 
       timeout:
         type: string
@@ -61,6 +73,12 @@ on:
         required: false
         description: "Which GMod branch to run your tests on. Must be: `public`, `x86-64`, `prerelease`, or `dev`"
         default: "public"
+
+      use-64bit:
+        type: string
+        required: false
+        description: "If `true`, the server is started with srcds_run64 (64-bit) instead of srcds_run. The selected branch must ship the 64-bit server"
+        default: "false"
 
       gluatest-repo:
         type: string
@@ -109,50 +127,75 @@ on:
         description: "If enabled, it will upload the server logs as an artifact"
         default: "false"
 
+    secrets:
+      secret-startup-args:
+        required: false
+        description: "Like `extra-startup-args`, for arguments that contain secrets. Log lines containing them are removed from the log artifact"
+
+      secret-additional-setup:
+        required: false
+        description: "Like `additional-setup`, for scripts that contain secrets. Runs after `additional-setup`"
+
+      ssh-private-key:
+        required: false
+        description: "The private SSH key to use when cloning private requirements"
+
+      github-token:
+        required: false
+        description: "A GitHub Personal Access Token to use when cloning private requirements"
+
 jobs:
   test:
     name: "Run tests"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: "Check out the repo"
         if: ${{ inputs.no-checkout != 'true' }}
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           path: project
 
       - name: Set up output files
+        env:
+          REQUIREMENTS: ${{ inputs.requirements }}
+          SERVER_CFG: ${{ inputs.server-cfg }}
         run: |
-          cd $GITHUB_WORKSPACE
+          cd "$GITHUB_WORKSPACE"
           mkdir -p project # In case there was no checkout
           mkdir -p garrysmod_override # Same here
-          touch $GITHUB_WORKSPACE/project/${{ inputs.requirements }}
-          echo "gluatest_github_output 1" >> $GITHUB_WORKSPACE/project/${{ inputs.server-cfg }}
+          touch "$GITHUB_WORKSPACE/project/$REQUIREMENTS"
+          echo "gluatest_github_output 1" >> "$GITHUB_WORKSPACE/project/$SERVER_CFG"
 
       - name: Get latest GLuaTest version
         id: latest-tag-getter
+        env:
+          GLUATEST_REPO: ${{ inputs.gluatest-repo }}
+          GLUATEST_REF: ${{ inputs.gluatest-ref }}
         run: |
-          cd $GITHUB_WORKSPACE
+          cd "$GITHUB_WORKSPACE"
 
-          git clone --single-branch --depth 1 ${{ inputs.gluatest-repo }}.git gluatest
+          git clone --single-branch --depth 1 "$GLUATEST_REPO.git" gluatest
 
           cd gluatest
-          git fetch --quiet origin ${{ inputs.gluatest-ref }}
+          git fetch --quiet origin "$GLUATEST_REF"
           git checkout FETCH_HEAD
           git fetch --quiet --tags
 
-          latest=$(git describe --tags $(git rev-list --tags --max-count=1) 2>/dev/null || echo "0.00")
+          latest=$(git describe --tags "$(git rev-list --tags --max-count=1)" 2>/dev/null || echo "0.00")
           echo "Latest Tag: $latest"
-          echo "LATEST_TAG=$latest" >> $GITHUB_OUTPUT
+          echo "LATEST_TAG=$latest" >> "$GITHUB_OUTPUT"
 
           cd ../
-          cd $GITHUB_WORKSPACE
-          mkdir -p ${{ github.workspace }}/gluatest/docker/_gluatest_artifacts/ # Silently also setup the artifacts dir
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p "$GITHUB_WORKSPACE/gluatest/docker/_gluatest_artifacts/" # Silently also setup the artifacts dir
 
       - name: Prepare the override directory
         if: ${{ inputs.no-checkout != 'true' }}
+        env:
+          GLUATEST_REPO: ${{ inputs.gluatest-repo }}
         run: |
-          cd $GITHUB_WORKSPACE/project
+          cd "$GITHUB_WORKSPACE/project"
 
           get_gamemode_name () {
             gamemode_file=$(grep --recursive --word-regexp --files-with-matches '"base"')
@@ -178,17 +221,17 @@ jobs:
             # The repo is likely an addon
             dest="$GITHUB_WORKSPACE/garrysmod_override/addons/project/"
           else
-            echo "::error title=Unknown project structure!::Please report this: ${{ inputs.gluatest-repo }}/issues"
+            echo "::error title=Unknown project structure!::Please report this: $GLUATEST_REPO/issues"
             exit 1
           fi
 
           mkdir --verbose --parents "$dest"
-          cp --recursive --verbose $source/* "$dest/"
+          cp --recursive --verbose "$source"/* "$dest/"
 
       - name: Sync custom overrides
         if: ${{ inputs.custom-overrides }}
         run: |
-          rsync --verbose --archive ${{ inputs.custom-overrides }} $GITHUB_WORKSPACE/garrysmod_override/
+          rsync --verbose --archive ${{ inputs.custom-overrides }} "$GITHUB_WORKSPACE/garrysmod_override/"
 
       - name: Download artifact (Github)
         if: inputs.download-artifact != '' && !(startsWith(inputs.download-artifact, 'https://') || startsWith(inputs.download-artifact, 'http://'))
@@ -199,24 +242,25 @@ jobs:
 
       - name: Download artifact (Http)
         if: inputs.download-artifact != '' && (startsWith(inputs.download-artifact, 'https://') || startsWith(inputs.download-artifact, 'http://'))
+        env:
+          ARTIFACT_URL: ${{ inputs.download-artifact }}
         run: |
-          cd ${{ github.workspace }}/gluatest/docker/_gluatest_artifacts/
-          wget -O artifact.tar.gz ${{ inputs.download-artifact }} # No matter what, we expect it as a .tar.gz
+          cd "$GITHUB_WORKSPACE/gluatest/docker/_gluatest_artifacts/"
+          wget -O artifact.tar.gz "$ARTIFACT_URL" # No matter what, we expect it as a .tar.gz
 
       - name: Run Additional Setup
-        if: inputs.additional-setup != ''
         run: |
-          cd ${{ github.workspace }}
+          cd "$GITHUB_WORKSPACE"
           ${{ inputs.additional-setup }}
+          ${{ secrets.secret-additional-setup }}
 
       - name: Pull GLuaTest Runner
         if: inputs.dockerbuild != 'true'
         env:
           GMOD_BRANCH: "${{ inputs.branch }}"
         run: |
-          cd $GITHUB_WORKSPACE/gluatest/docker
+          cd "$GITHUB_WORKSPACE/gluatest/docker"
 
-          # RaphaelIT7: Backwards compatibility since I broke it
           if [ "$GMOD_BRANCH" = "live" ]; then
             export GMOD_BRANCH="public"
           fi
@@ -230,31 +274,37 @@ jobs:
           CUSTOM_SERVER_CONFIG: "${{ github.workspace }}/project/${{ inputs.server-cfg }}"
           PROJECT_DIR: "${{ github.workspace }}/garrysmod_override"
           GMOD_ARTIFACT_DIR: "${{ github.workspace }}/gluatest/docker/_gluatest_artifacts"
+          GMOD_BRANCH: ${{ inputs.branch }}
+          GLUATEST_REPO: ${{ inputs.gluatest-repo }}
+          GLUATEST_REF: ${{ inputs.gluatest-ref }}
         run: |
-          cd $GITHUB_WORKSPACE/gluatest/docker
+          cd "$GITHUB_WORKSPACE/gluatest/docker"
           docker build \
-            --build-arg="GMOD_BRANCH=${{ inputs.branch }}" \
-            --build-arg="GLUATEST_REPO=${{ inputs.gluatest-repo }}.git" \
-            --build-arg="GLUATEST_REF=${{ inputs.gluatest-ref }}" \
-            --tag ghcr.io/cfc-servers/gluatest/${{ inputs.branch }}:latest .
+            --build-arg="GMOD_BRANCH=$GMOD_BRANCH" \
+            --build-arg="GLUATEST_REPO=$GLUATEST_REPO.git" \
+            --build-arg="GLUATEST_REF=$GLUATEST_REF" \
+            --tag "ghcr.io/cfc-servers/gluatest/$GMOD_BRANCH:latest" .
 
       - name: Run GLuaTest
         env:
           REQUIREMENTS: "${{ github.workspace }}/project/${{ inputs.requirements }}"
           CUSTOM_SERVER_CONFIG: "${{ github.workspace }}/project/${{ inputs.server-cfg }}"
           PROJECT_DIR: "${{ github.workspace }}/garrysmod_override"
-          EXTRA_STARTUP_ARGS: "${{ inputs.extra-startup-args }}"
+          EXTRA_STARTUP_ARGS: "${{ inputs.extra-startup-args }} ${{ secrets.secret-startup-args }}"
           GAMEMODE: "${{ inputs.gamemode }}"
           MAP: "${{ inputs.map }}"
           COLLECTION_ID: "${{ inputs.collection }}"
-          SSH_PRIVATE_KEY: "${{ inputs.ssh-private-key }}"
-          GITHUB_TOKEN: "${{ inputs.github-token }}"
+          SSH_PRIVATE_KEY: "${{ secrets.ssh-private-key || inputs.ssh-private-key }}"
+          GITHUB_TOKEN: "${{ secrets.github-token || inputs.github-token }}"
           TIMEOUT: "${{ inputs.timeout }}"
           GMOD_BRANCH: "${{ inputs.branch }}"
+          USE_64BIT: "${{ inputs.use-64bit }}"
+          HELLO_PROJECT_NAME: "${{ inputs.project-name || (github.event.repository.visibility == 'public' && github.repository) || '' }}"
+          HELLO_PING: "${{ inputs.usage-ping }}"
+          HELLO_RUNNER: "github"
         run: |
-          cd $GITHUB_WORKSPACE/gluatest/docker
+          cd "$GITHUB_WORKSPACE/gluatest/docker"
 
-          # RaphaelIT7: Backwards compatibility since I broke it
           if [ "$GMOD_BRANCH" = "live" ]; then
             export GMOD_BRANCH="public"
           fi
@@ -271,21 +321,31 @@ jobs:
 
       - name: Capture Docker Logs
         if: always() && inputs.logs-as-artifact == 'true'
+        env:
+          SECRET_STARTUP_ARGS: "${{ secrets.secret-startup-args }}"
+          LOG_NAME: gluatest-log-${{ inputs.branch }}${{ inputs.use-64bit == 'true' && '-64x' || '' }}
         run: |
           sudo apt-get install -y colorized-logs
 
-          cd $GITHUB_WORKSPACE/gluatest/docker
+          cd "$GITHUB_WORKSPACE/gluatest/docker"
 
-          filename="$GITHUB_WORKSPACE/gluatest-log-${{ inputs.branch }}.log"
+          filename="$GITHUB_WORKSPACE/$LOG_NAME.log"
           docker compose logs --no-color --no-log-prefix runner >& "$filename.pre"
 
           # Remove all the ANSI color codes
           cat "$filename.pre" | ansi2txt > "$filename"
 
+          # Remove secrets
+          secret_lines="$(printf '%s\n' "$SECRET_STARTUP_ARGS" | grep '[^[:space:]]' || true)"
+          if [ -n "$secret_lines" ]; then
+            grep --invert-match --fixed-strings -- "$secret_lines" "$filename" > "$filename.clean" || true
+            mv "$filename.clean" "$filename"
+          fi
+
       - name: Upload Test Log Artifact
         if: always() && inputs.logs-as-artifact == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: gluatest-log-${{ inputs.branch }}
-          path: ${{ github.workspace }}/gluatest-log-${{ inputs.branch }}.log
+          name: gluatest-log-${{ inputs.branch }}${{ inputs.use-64bit == 'true' && '-64x' || '' }}
+          path: ${{ github.workspace }}/gluatest-log-${{ inputs.branch }}${{ inputs.use-64bit == 'true' && '-64x' || '' }}.log
           retention-days: 3

@@ -65,19 +65,32 @@
 --- @param subject any The subject of the expectation
 --- @return GLuaTest_Expect
 function expect( subject, ... )
-    _ = subject -- _ is used to make the GLuaLinter happy, as else it'll complain that the variables are unused.
+    _ = subject
 
     return _G.fake --[[@as GLuaTest_Expect]]
 end
 
 --- Create a stub function
---- @param tbl? table The table to stub
+--- @param tbl? table The table to stub, or nil for a stub that replaces nothing
 --- @param key? any The key to stub
 --- @return GLuaTest_Stub
 function stub( tbl, key )
-    -- _ is used to make the GLuaLinter happy, as else it'll complain that the variables are unused.
     _ = tbl
     _ = key
 
     return _G.fake --[[@as GLuaTest_Stub]]
 end
+
+--- Finish an async test case
+function done()
+end
+
+--- Fail and finish an async test case
+--- @param reason? string Why the test failed
+function fail( reason )
+    _ = reason
+end
+
+--- Argument matchers for use with the `calledWith` expectation
+--- @type GLuaTest_ArgMatchers
+Arg = _G.fake --[[@as GLuaTest_ArgMatchers]]
