@@ -190,7 +190,8 @@ while [ -L "$script_source" ]; do
     esac
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$script_source")" && pwd)"
-COMPOSE=(docker compose -f "$SCRIPT_DIR/docker-compose.yml")
+# Compose replaces and removes containers by project name, so each run needs its own
+COMPOSE=(docker compose -p "gluatest-$$" -f "$SCRIPT_DIR/docker-compose.yml")
 
 # --- Resolve the project directory --------------------------------------------
 INVOCATION_DIR="$PWD"
